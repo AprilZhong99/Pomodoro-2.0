@@ -1,0 +1,292 @@
+/* timer.js changes --theme and --ink when you pick a colour. */
+:root {
+    --theme: #b84a35;  /* page background */
+    --ink: #ffffff;    /* text on top of the background */
+    --paper: #fffaf3;  /* the two cards */
+    --dark: #3a2a24;   /* text on the cards */
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--theme);
+    color: var(--ink);
+    font-family: "Fredoka", "Trebuchet MS", sans-serif;
+    font-size: 17px;
+    line-height: 1.4;
+    transition: background 0.3s;
+}
+
+/* ---------- Top bar ---------- */
+
+header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px 24px;
+    padding: 20px 28px;
+}
+
+h1 {
+    margin: 0;
+    font-size: 32px;
+    font-weight: 600;
+}
+
+#colours {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.swatch {
+    width: 32px;
+    height: 32px;
+    min-height: 0;
+    padding: 0;
+    border: 2px solid var(--ink);
+    border-radius: 50%;
+}
+
+.swatch[aria-pressed="true"] {
+    outline: 3px solid var(--ink);
+    outline-offset: 3px;
+}
+
+/* ---------- Three columns, with the clock in the middle ---------- */
+
+main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr) minmax(0, 300px);
+    align-items: center;
+    gap: 28px;
+    padding: 12px 28px 48px;
+}
+
+#timer {
+    text-align: center;
+}
+
+/* The ring fills up as --progress goes from 0% to 100%. */
+#ring {
+    --progress: 0%;
+    position: relative;
+    display: grid;
+    place-content: center;
+    width: min(380px, 100%);
+    aspect-ratio: 1;
+    margin: 0 auto;
+    border-radius: 50%;
+}
+
+#ring::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(
+        var(--ink) var(--progress),
+        color-mix(in srgb, var(--ink) 25%, transparent) 0
+    );
+    /* Cut out the centre so only a ring is left. */
+    mask: radial-gradient(farthest-side, transparent calc(100% - 14px), black calc(100% - 13px));
+}
+
+#phase {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 500;
+}
+
+#time {
+    margin: 0;
+    font-size: clamp(76px, 9vw, 112px);
+    font-weight: 600;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+#current-task {
+    margin: 20px auto;
+    max-width: 24em;
+    font-size: 20px;
+    overflow-wrap: anywhere;
+}
+
+#controls {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+}
+
+/* ---------- Buttons ---------- */
+
+button {
+    min-height: 44px;
+    padding: 8px 22px;
+    border: 2px solid currentColor;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+#start {
+    min-width: 140px;
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--theme);
+    font-size: 20px;
+}
+
+:focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
+}
+
+#start:focus-visible {
+    outline-color: var(--ink);
+}
+
+/* ---------- Cards ---------- */
+
+.card {
+    padding: 22px;
+    border-radius: 24px;
+    background: var(--paper);
+    color: var(--dark);
+}
+
+h2 {
+    margin: 0 0 14px;
+    font-size: 22px;
+    font-weight: 600;
+}
+
+#task {
+    width: 100%;
+    margin: 6px 0 16px;
+    padding: 10px 14px;
+    border: 2px solid #8d7a70;
+    border-radius: 14px;
+    background: white;
+    color: inherit;
+    font: inherit;
+}
+
+fieldset {
+    margin: 0 0 18px;
+    padding: 0;
+    border: 0;
+}
+
+legend {
+    padding: 0;
+}
+
+.option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.option input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--dark);
+}
+
+#add-form button {
+    width: 100%;
+    border-color: var(--dark);
+    background: var(--dark);
+    color: var(--paper);
+}
+
+#add-form button:focus-visible {
+    outline-color: var(--dark);
+}
+
+#queue {
+    max-height: 340px;
+    margin: 0 0 16px;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+#queue li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid #dccfc4;
+}
+
+#queue p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+#queue .task-name {
+    font-weight: 500;
+}
+
+#queue .details {
+    font-size: 15px;
+}
+
+#queue button {
+    flex: none;
+    width: 44px;
+    padding: 0;
+    border-color: transparent;
+    font-size: 24px;
+    line-height: 1;
+}
+
+#queue button:focus-visible {
+    outline-offset: -3px;
+}
+
+/* ---------- Smaller windows: stack everything, clock first ---------- */
+
+@media (max-width: 960px) {
+    main {
+        grid-template-columns: minmax(0, 460px);
+        justify-content: center;
+        padding-inline: 16px;
+    }
+
+    header {
+        padding-inline: 16px;
+    }
+
+    #timer {
+        order: -1;
+    }
+
+    #ring {
+        width: min(320px, 100%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body {
+        transition: none;
+    }
+}

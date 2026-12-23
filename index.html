@@ -3,11 +3,65 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+    <title>Pomodoro 2.0</title>
+    <!-- The browser tab icon: a tiny picture with the emoji drawn in it -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⌛</text></svg>">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap">
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1 id="time">25:00</h1>
-<button id="start">Start</button>
+
+<header>
+    <h1><span aria-hidden="true">⌛</span> Pomodoro 2.0</h1>
+    <!-- timer.js fills this with the 10 colour buttons -->
+    <div id="colours" role="group" aria-label="Theme colour"></div>
+</header>
+
+<main>
+    <!-- Left: add a study session to the queue -->
+    <form id="add-form" class="card">
+        <h2>Add a session</h2>
+
+        <label for="task">What will you work on?</label>
+        <input id="task" type="text" maxlength="80" placeholder="e.g. Read chapter 3" autocomplete="off" required>
+
+        <fieldset>
+            <legend>Session length</legend>
+            <label class="option">
+                <input type="radio" name="plan" value="short" checked>
+                <span>25 min work, 5 min break</span>
+            </label>
+            <label class="option">
+                <input type="radio" name="plan" value="long">
+                <span>50 min work, 10 min break</span>
+            </label>
+        </fieldset>
+
+        <button type="submit">Add to queue</button>
+    </form>
+
+    <!-- Middle: the clock -->
+    <section id="timer" aria-label="Timer">
+        <div id="ring">
+            <p id="phase">Work</p>
+            <p id="time">25:00</p>
+        </div>
+        <p id="current-task"></p>
+        <div id="controls">
+            <button id="start" type="button">Start</button>
+            <button id="reset" type="button">Reset</button>
+        </div>
+    </section>
+
+    <!-- Right: the queue -->
+    <section class="card" aria-labelledby="queue-title">
+        <h2 id="queue-title">Your queue</h2>
+        <p id="empty-message">Nothing here yet. Add a session to get started.</p>
+        <ol id="queue"></ol>
+        <button id="test-sound" type="button">Test the sound</button>
+    </section>
+</main>
+
 <script src="timer.js"></script>
 </body>
 </html>
