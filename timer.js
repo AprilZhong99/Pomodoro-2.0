@@ -31,13 +31,13 @@ const COLOURS = [
 // ---------- State: everything the app needs to remember ----------
 
 let queue = [];         // like a Python list of dicts: { task: "Essay", length: "short" }
-let finished = [];      // completed sessions, oldest first, shown above the queue
+let finished = [];      // completed and skipped sessions, oldest first, shown above the queue
 let phase = "work";     // "work" or "break"
 let secondsLeft = 0;    // for queue[0], the current session
 let running = false;
 let endTime = 0;        // the clock time (in milliseconds) when this phase ends
 let colourName = "Tomato";
-let deletedTasks = [];  // what Ctrl+Z can bring back, newest last (a stack)
+let undoStack = [];     // deleted and skipped tasks that Ctrl+Z can bring back, newest last
 let timesTexts = [];    // the clock time element of each block in the queue
 
 // ---------- Elements on the page ----------
@@ -48,6 +48,7 @@ const taskText = document.getElementById("current-task");
 const ring = document.getElementById("ring");
 const startButton = document.getElementById("start");
 const resetButton = document.getElementById("reset");
+const skipButton = document.getElementById("skip");
 const addForm = document.getElementById("add-form");
 const taskInput = document.getElementById("task");
 const queueList = document.getElementById("queue");
@@ -110,14 +111,28 @@ function finishPhase() {
     endTime = Date.now() + secondsLeft * 1000;
     update();
   } else {
-    // The break is over: move this session to the finished ones, load the next, and wait for Start.
-    const session = queue.shift(); // like queue.pop(0) in Python
-    session.finishedAt = Date.now();
-    finished.push(session);
-    loadFirstSession();
-    update();
-    scrollToCurrent();
+    // The break is over, so the whole session is complete.
+    finishSession(false);
   }
+}
+
+// Move the current session to the finished ones, load the next, and wait for Start.
+function finishSession(skipped) {
+  const session = queue.shift(); // like queue.pop(0) in Python
+  session.finishedAt = Date.now();
+  session.skipped = skipped;
+  finished.push(session);
+  loadFirstSession();
+  update();
+  scrollToCurrent();
+}
+
+// Skipping during work marks the task as skipped. Skipping during a break only
+// ends the break early: the work was done, so the task still counts as complete.
+function skip() {
+  if (queue.length === 0) return;
+  undoStack.push({ action: "skip", session: queue[0], index: 0, phase: phase, secondsLeft: secondsLeft });
+  finishSession(phase === "work");
 }
 
 // ---------- Queue ----------
@@ -140,33 +155,37 @@ function deleteTask(session) {
   tick(); // bring everything up to date first
   if (finished.includes(session)) {
     const index = finished.indexOf(session);
-    deletedTasks.push({ session: session, index: index, wasFinished: true });
+    undoStack.push({ action: "delete finished", session: session, index: index });
     finished.splice(index, 1);
     update();
   } else {
     const index = queue.indexOf(session);
-    deletedTasks.push({ session: session, index: index, phase: phase, secondsLeft: secondsLeft });
+    undoStack.push({ action: "delete", session: session, index: index, phase: phase, secondsLeft: secondsLeft });
     removeSession(index);
   }
 }
 
-function undoDelete() {
-  if (deletedTasks.length === 0) return;
-  const deleted = deletedTasks.pop();
-  if (deleted.wasFinished) {
-    finished.splice(deleted.index, 0, deleted.session);
+// Ctrl+Z: brings back the last task that was deleted or skipped.
+function undo() {
+  if (undoStack.length === 0) return;
+  const last = undoStack.pop();
+  if (last.action === "delete finished") {
+    finished.splice(last.index, 0, last.session);
     update();
     return;
   }
+  if (last.action === "skip") {
+    finished.splice(finished.indexOf(last.session), 1); // it goes back to the queue below
+  }
   // Put it back where it was, but never above a session that has started since.
-  const place = Math.max(firstMovable(), Math.min(deleted.index, queue.length));
-  queue.splice(place, 0, deleted.session);
+  const place = Math.max(firstMovable(), Math.min(last.index, queue.length));
+  queue.splice(place, 0, last.session);
   if (place === 0) {
     loadFirstSession();
-    if (deleted.index === 0) {
+    if (last.index === 0) {
       // It was the current task, so bring back its progress too. It comes back paused.
-      phase = deleted.phase;
-      secondsLeft = deleted.secondsLeft;
+      phase = last.phase;
+      secondsLeft = last.secondsLeft;
     }
   }
   update();
@@ -405,10 +424,12 @@ function makeRemoveButton(session) {
 function showFinishedSession(session) {
   const item = document.createElement("li");
   const text = document.createElement("div");
-  item.className = "finished";
+  item.className = session.skipped ? "finished skipped" : "finished complete";
   text.className = "session";
-  text.append(makeLine("task-name", session.task), makeLine("times", "Finished " + formatClock(session.finishedAt)));
-  item.append(makeLine("tick", "✓"), text, makeRemoveButton(session));
+  const result = session.skipped ? "Skipped " : "Finished ";
+  text.append(makeLine("task-name", session.task), makeLine("times", result + formatClock(session.finishedAt)));
+  // \uFE0E asks for the plain ⏭ symbol instead of the coloured emoji.
+  item.append(makeLine("result-icon", session.skipped ? "⏭\uFE0E" : "✓"), text, makeRemoveButton(session));
   queueList.append(item);
 }
 
@@ -474,6 +495,7 @@ function update() {
   showTime();
   showQueue();
   taskText.textContent = queue.length > 0 ? queue[0].task : "Add a session to begin";
+  skipButton.disabled = queue.length === 0;
   startButton.textContent = running ? "Stop" : "Start";
   save();
 }
@@ -510,17 +532,19 @@ startButton.addEventListener("click", () => {
 
 resetButton.addEventListener("click", reset);
 
+skipButton.addEventListener("click", skip);
+
 document.getElementById("test-work").addEventListener("click", () => playAlarm("work"));
 document.getElementById("test-break").addEventListener("click", () => playAlarm("break"));
 
-// Ctrl+Z (Cmd+Z on a Mac) brings back the last deleted task.
+// Ctrl+Z (Cmd+Z on a Mac)
 document.addEventListener("keydown", (event) => {
   if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== "z") return;
   // While you are typing a task name, Ctrl+Z should undo your typing as usual.
   if (event.target === taskInput && taskInput.value !== "") return;
-  if (deletedTasks.length === 0) return;
+  if (undoStack.length === 0) return;
   event.preventDefault();
-  undoDelete();
+  undo();
 });
 
 addForm.addEventListener("submit", (event) => {
