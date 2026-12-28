@@ -4,6 +4,8 @@
     --ink: #ffffff;    /* text on top of the background */
     --paper: #fffaf3;  /* the two cards */
     --dark: #3a2a24;   /* text on the cards */
+    --sand: #f5bf6f;   /* current task: the sand at the bottom of the Windows hourglass emoji */
+    --sand-dark: #cc9256; /* outline of the current task */
 }
 
 * {
@@ -221,7 +223,7 @@ legend {
 }
 
 #queue {
-    max-height: 340px;
+    max-height: 420px;
     margin: 0 0 16px;
     padding: 0;
     overflow-y: auto;
@@ -251,8 +253,24 @@ legend {
     font-weight: 500;
 }
 
+#queue .times {
+    font-variant-numeric: tabular-nums;
+}
+
 #queue .details {
     font-size: 15px;
+}
+
+/* The current task stays the hourglass colour on every theme. */
+#queue .current {
+    border: 2px solid var(--sand-dark);
+    border-radius: 16px;
+    background: var(--sand);
+}
+
+#queue .current-label {
+    font-size: 15px;
+    font-weight: 600;
 }
 
 #queue button {
@@ -277,6 +295,7 @@ legend {
     z-index: 1;
     border-radius: 12px;
     background: #f0e2d6;
+    color: var(--dark);
     box-shadow: 0 6px 16px rgb(58 42 36 / 30%);
     cursor: grabbing;
 }

@@ -36,6 +36,7 @@ let secondsLeft = 0;    // for queue[0], the current session
 let running = false;
 let endTime = 0;        // the clock time (in milliseconds) when this phase ends
 let colourName = "Tomato";
+let timesTexts = [];    // the clock time element of each block in the queue
 
 // ---------- Elements on the page ----------
 
@@ -293,13 +294,42 @@ function makeHandle(index) {
   return handle;
 }
 
+// 3:05 in the afternoon becomes "3:05 PM" (or "15:05", depending on the computer's settings)
+function formatClock(milliseconds) {
+  return new Date(milliseconds).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+// Works out when each session will start and end (break included), as if you start
+// now and take no extra pauses. While the timer is stopped, the times keep moving later.
+function showClockTimes() {
+  let clock = Date.now();
+  queue.forEach((session, index) => {
+    const minutes = LENGTHS[session.length];
+    const startsAt = clock;
+    if (index === 0) {
+      clock = running ? endTime : clock + secondsLeft * 1000;
+      if (phase === "work") clock += minutes.break * 60 * 1000;
+    } else {
+      clock += (minutes.work + minutes.break) * 60 * 1000;
+    }
+
+    const started = index === 0 && firstSessionStarted();
+    const text = started
+      ? "Until " + formatClock(clock)
+      : formatClock(startsAt) + " – " + formatClock(clock);
+    if (timesTexts[index].textContent !== text) timesTexts[index].textContent = text;
+  });
+}
+
 function showQueue() {
   queueList.replaceChildren(); // empty the list, then build it again
+  timesTexts = [];
   queue.forEach((session, index) => {
     const item = document.createElement("li");
     const handle = makeHandle(index);
     const text = document.createElement("div");
     const name = document.createElement("p");
+    const times = document.createElement("p");
     const details = document.createElement("p");
     const removeButton = document.createElement("button");
     const minutes = LENGTHS[session.length];
@@ -307,15 +337,24 @@ function showQueue() {
     text.className = "session";
     name.className = "task-name";
     name.textContent = session.task;
+    times.className = "times";
+    timesTexts.push(times);
     details.className = "details";
-    details.textContent = (index === 0 ? "Now: " : "") + minutes.work + " min work, " + minutes.break + " min break";
+    details.textContent = minutes.work + " min work, " + minutes.break + " min break";
     removeButton.className = "remove";
     removeButton.type = "button";
     removeButton.textContent = "×";
     removeButton.setAttribute("aria-label", "Remove " + session.task);
     removeButton.addEventListener("click", () => removeSession(index));
 
-    text.append(name, details);
+    if (index === 0) {
+      const label = document.createElement("p");
+      label.className = "current-label";
+      label.textContent = "Current task";
+      text.append(label);
+      item.classList.add("current");
+    }
+    text.append(name, times, details);
     item.append(handle, text, removeButton);
     queueList.append(item);
 
@@ -330,6 +369,7 @@ function showQueue() {
     }
   });
   emptyMessage.hidden = queue.length > 0;
+  showClockTimes();
 }
 
 function showColour() {
@@ -421,7 +461,11 @@ update();
 
 // Browsers slow down setInterval in tabs you aren't looking at, which could make
 // the alarm up to a minute late. A "worker" runs separately and isn't slowed down,
-// so it sends a message four times a second and each message runs tick().
+// so it sends a message four times a second and each message runs tick()
+// and keeps the clock times in the queue up to date.
 const workerCode = "setInterval(() => postMessage(0), 250);";
 const worker = new Worker(URL.createObjectURL(new Blob([workerCode])));
-worker.onmessage = tick;
+worker.onmessage = () => {
+  tick();
+  showClockTimes();
+};
