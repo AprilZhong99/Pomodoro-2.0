@@ -229,12 +229,17 @@ legend {
 }
 
 #queue li {
+    user-select: none; /* selected text would get in the way of dragging */
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
     padding: 10px 0;
     border-bottom: 1px solid #dccfc4;
+}
+
+#queue .session {
+    flex: 1;
+    min-width: 0;
 }
 
 #queue p {
@@ -252,15 +257,59 @@ legend {
 
 #queue button {
     flex: none;
-    width: 44px;
     padding: 0;
     border-color: transparent;
-    font-size: 24px;
     line-height: 1;
 }
 
-#queue button:focus-visible {
-    outline-offset: -3px;
+#queue .remove {
+    width: 36px;
+    font-size: 24px;
+}
+
+/* Blocks you can drag */
+#queue .movable {
+    cursor: grab;
+}
+
+#queue .dragging {
+    position: relative;
+    z-index: 1;
+    border-radius: 12px;
+    background: #f0e2d6;
+    box-shadow: 0 6px 16px rgb(58 42 36 / 30%);
+    cursor: grabbing;
+}
+
+/* Six dots, drawn as a repeating pattern */
+#queue .handle {
+    width: 32px;
+    background: radial-gradient(circle, currentColor 2px, transparent 2.5px) 0 0 / 8px 8px content-box;
+    padding: 8px 6px;
+    cursor: inherit;
+    touch-action: none;
+}
+
+/* The session you have started stays on top, so its dots are hidden. */
+#queue .handle:disabled {
+    visibility: hidden;
+}
+
+h3 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    font-weight: 500;
+}
+
+#sound-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#sound-buttons button {
+    padding: 8px 14px;
+    font-size: 16px;
 }
 
 /* ---------- Smaller windows: stack everything, clock first ---------- */

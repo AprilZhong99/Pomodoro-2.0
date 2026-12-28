@@ -6,6 +6,14 @@ const LENGTHS = {
   long: { work: 50, break: 10 },
 };
 
+// The sound that plays when each phase ends.
+// "notes" are pitches (a higher number sounds higher), "seconds" is how long each
+// ping takes to fade, and "gap" is the time from the start of one ping to the next.
+const ALARMS = {
+  work: { pings: 1, notes: [330, 660], seconds: 5, gap: 0 },     // one long, low bell
+  break: { pings: 2, notes: [784, 1175], seconds: 2, gap: 1.3 }, // two brighter pings
+};
+
 // "ink" is the text colour that is easy to read on top of each background.
 const COLOURS = [
   { name: "Tomato", background: "#b84a35", ink: "#ffffff" },
@@ -91,7 +99,7 @@ function tick() {
 }
 
 function finishPhase() {
-  playAlarm();
+  playAlarm(phase); // phase is still the one that just ended
   if (phase === "work") {
     // Work is over: the break starts by itself.
     phase = "break";
@@ -118,6 +126,28 @@ function removeSession(index) {
   update();
 }
 
+// Once the first session has started, it stays on top until it is finished or removed.
+function firstSessionStarted() {
+  return running || phase === "break" || secondsLeft < phaseLength();
+}
+
+// The highest place in the queue that can still change.
+function firstMovable() {
+  return firstSessionStarted() ? 1 : 0;
+}
+
+function canMove(index) {
+  return index >= firstMovable() && index < queue.length;
+}
+
+function moveSession(oldIndex, newIndex) {
+  if (oldIndex === newIndex || !canMove(oldIndex) || !canMove(newIndex)) return;
+  const [session] = queue.splice(oldIndex, 1); // take it out, like queue.pop(oldIndex)
+  queue.splice(newIndex, 0, session);          // put it back, like queue.insert(newIndex, session)
+  if (oldIndex === 0 || newIndex === 0) loadFirstSession();
+  update();
+}
+
 function loadFirstSession() {
   phase = "work";
   running = false;
@@ -134,27 +164,29 @@ function unlockSound() {
   audio.resume();
 }
 
-// One soft bell: two notes that fade out. "delay" is in seconds.
-function playChime(delay) {
+// One bell: its notes play together and fade out. "delay" is how many seconds to wait first.
+function playPing(notes, seconds, delay) {
   const startAt = audio.currentTime + delay;
-  for (const frequency of [660, 990]) {
+  for (const frequency of notes) {
     const note = audio.createOscillator();
     const volume = audio.createGain();
     note.frequency.value = frequency;
     volume.gain.setValueAtTime(0.0001, startAt);
     volume.gain.exponentialRampToValueAtTime(0.3, startAt + 0.02);
-    volume.gain.exponentialRampToValueAtTime(0.0001, startAt + 1.1);
+    volume.gain.exponentialRampToValueAtTime(0.0001, startAt + seconds);
     note.connect(volume).connect(audio.destination);
     note.start(startAt);
-    note.stop(startAt + 1.2);
+    note.stop(startAt + seconds + 0.1);
   }
 }
 
-// The alarm sounds twice in a row.
-function playAlarm() {
+// finishedPhase is "work" or "break".
+function playAlarm(finishedPhase) {
+  const alarm = ALARMS[finishedPhase];
   unlockSound();
-  playChime(0);
-  playChime(1.3);
+  for (let i = 0; i < alarm.pings; i++) {
+    playPing(alarm.notes, alarm.seconds, i * alarm.gap);
+  }
 }
 
 // ---------- Drawing the page ----------
@@ -175,28 +207,127 @@ function showTime() {
     : "Pomodoro 2.0";
 }
 
+// Makes one block in the queue follow the mouse (or a finger) until it is let go.
+// The other blocks shuffle out of the way, and the queue itself changes at the end.
+function startDrag(event, item, oldIndex) {
+  const grabbedAt = event.clientY - item.getBoundingClientRect().top;
+  item.classList.add("dragging");
+
+  function drag(event) {
+    if (event.pointerId !== pointerId) return;
+    // The timer can finish mid-drag and rebuild the list, so this block may be gone.
+    if (!item.isConnected) return endDrag();
+
+    // Scroll a long queue when the pointer reaches its top or bottom edge.
+    const list = queueList.getBoundingClientRect();
+    if (event.clientY < list.top + 20) queueList.scrollTop -= 10;
+    if (event.clientY > list.bottom - 20) queueList.scrollTop += 10;
+
+    // Where the block should be on the screen, kept inside the list.
+    const lowest = list.bottom - item.offsetHeight;
+    const top = Math.max(list.top, Math.min(lowest, event.clientY - grabbedAt));
+
+    // Pass a neighbour once the pointer goes past the neighbour's middle.
+    // A session that has started stays on top. If there isn't one, this is null.
+    const locked = firstMovable() === 1 ? queueList.children[0] : null;
+    while (item.previousElementSibling !== locked && event.clientY < middleOf(item.previousElementSibling)) {
+      item.after(item.previousElementSibling);
+    }
+    while (item.nextElementSibling && event.clientY > middleOf(item.nextElementSibling)) {
+      item.before(item.nextElementSibling);
+    }
+
+    item.style.transform = "none"; // measure its normal place, then shift it from there
+    item.style.transform = "translateY(" + (top - item.getBoundingClientRect().top) + "px)";
+  }
+
+  function drop(event) {
+    if (event.pointerId !== pointerId) return;
+    endDrag();
+    if (!item.isConnected) return;
+    const newIndex = [...queueList.children].indexOf(item);
+    moveSession(oldIndex, newIndex);
+  }
+
+  function cancel(event) {
+    if (event.pointerId !== pointerId) return;
+    endDrag();
+    showQueue(); // put everything back in the saved order
+  }
+
+  function endDrag() {
+    item.classList.remove("dragging");
+    item.style.transform = "";
+    window.removeEventListener("pointermove", drag);
+    window.removeEventListener("pointerup", drop);
+    window.removeEventListener("pointercancel", cancel);
+  }
+
+  const pointerId = event.pointerId; // ignore a second finger
+  window.addEventListener("pointermove", drag);
+  window.addEventListener("pointerup", drop);
+  window.addEventListener("pointercancel", cancel);
+}
+
+function middleOf(element) {
+  const box = element.getBoundingClientRect();
+  return box.top + box.height / 2;
+}
+
+// The dots at the left of a block. They also let you move it with the arrow keys.
+function makeHandle(index) {
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "handle";
+  handle.disabled = !canMove(index);
+  handle.setAttribute("aria-label", "Move " + queue[index].task + ". Drag it, or use the up and down arrow keys.");
+  handle.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault(); // stop the page from scrolling
+    const newIndex = event.key === "ArrowUp" ? index - 1 : index + 1;
+    if (!canMove(newIndex)) return;
+    moveSession(index, newIndex);
+    // The list was just rebuilt, so put the keyboard focus back on the moved block.
+    queueList.children[newIndex].querySelector(".handle").focus();
+  });
+  return handle;
+}
+
 function showQueue() {
   queueList.replaceChildren(); // empty the list, then build it again
   queue.forEach((session, index) => {
     const item = document.createElement("li");
+    const handle = makeHandle(index);
     const text = document.createElement("div");
     const name = document.createElement("p");
     const details = document.createElement("p");
     const removeButton = document.createElement("button");
     const minutes = LENGTHS[session.length];
 
+    text.className = "session";
     name.className = "task-name";
     name.textContent = session.task;
     details.className = "details";
     details.textContent = (index === 0 ? "Now: " : "") + minutes.work + " min work, " + minutes.break + " min break";
+    removeButton.className = "remove";
     removeButton.type = "button";
     removeButton.textContent = "×";
     removeButton.setAttribute("aria-label", "Remove " + session.task);
     removeButton.addEventListener("click", () => removeSession(index));
 
     text.append(name, details);
-    item.append(text, removeButton);
+    item.append(handle, text, removeButton);
     queueList.append(item);
+
+    if (canMove(index)) {
+      item.classList.add("movable");
+      item.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || removeButton.contains(event.target)) return;
+        // On a touch screen only the dots drag, so a swipe elsewhere still scrolls.
+        if (event.pointerType === "touch" && !handle.contains(event.target)) return;
+        startDrag(event, item, index);
+      });
+    }
   });
   emptyMessage.hidden = queue.length > 0;
 }
@@ -250,7 +381,8 @@ startButton.addEventListener("click", () => {
 
 resetButton.addEventListener("click", reset);
 
-document.getElementById("test-sound").addEventListener("click", playAlarm);
+document.getElementById("test-work").addEventListener("click", () => playAlarm("work"));
+document.getElementById("test-break").addEventListener("click", () => playAlarm("break"));
 
 addForm.addEventListener("submit", (event) => {
   event.preventDefault(); // stop the browser from reloading the page
