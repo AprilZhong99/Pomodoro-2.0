@@ -31,6 +31,7 @@ const COLOURS = [
 // ---------- State: everything the app needs to remember ----------
 
 let queue = [];         // like a Python list of dicts: { task: "Essay", length: "short" }
+let finished = [];      // completed sessions, oldest first, shown above the queue
 let phase = "work";     // "work" or "break"
 let secondsLeft = 0;    // for queue[0], the current session
 let running = false;
@@ -109,8 +110,13 @@ function finishPhase() {
     endTime = Date.now() + secondsLeft * 1000;
     update();
   } else {
-    // The break is over: load the next session and wait for Start.
-    removeSession(0);
+    // The break is over: move this session to the finished ones, load the next, and wait for Start.
+    const session = queue.shift(); // like queue.pop(0) in Python
+    session.finishedAt = Date.now();
+    finished.push(session);
+    loadFirstSession();
+    update();
+    scrollToCurrent();
   }
 }
 
@@ -130,16 +136,28 @@ function removeSession(index) {
 }
 
 // The × button. Unlike removeSession on its own, this remembers the task for Ctrl+Z.
-function deleteTask(index) {
-  tick(); // bring secondsLeft up to date first
-  if (index >= queue.length) return;
-  deletedTasks.push({ session: queue[index], index: index, phase: phase, secondsLeft: secondsLeft });
-  removeSession(index);
+function deleteTask(session) {
+  tick(); // bring everything up to date first
+  if (finished.includes(session)) {
+    const index = finished.indexOf(session);
+    deletedTasks.push({ session: session, index: index, wasFinished: true });
+    finished.splice(index, 1);
+    update();
+  } else {
+    const index = queue.indexOf(session);
+    deletedTasks.push({ session: session, index: index, phase: phase, secondsLeft: secondsLeft });
+    removeSession(index);
+  }
 }
 
 function undoDelete() {
   if (deletedTasks.length === 0) return;
   const deleted = deletedTasks.pop();
+  if (deleted.wasFinished) {
+    finished.splice(deleted.index, 0, deleted.session);
+    update();
+    return;
+  }
   // Put it back where it was, but never above a session that has started since.
   const place = Math.max(firstMovable(), Math.min(deleted.index, queue.length));
   queue.splice(place, 0, deleted.session);
@@ -256,8 +274,9 @@ function startDrag(event, item, oldIndex) {
     const top = Math.max(list.top, Math.min(lowest, event.clientY - grabbedAt));
 
     // Pass a neighbour once the pointer goes past the neighbour's middle.
-    // A session that has started stays on top. If there isn't one, this is null.
-    const locked = firstMovable() === 1 ? queueList.children[0] : null;
+    // Finished tasks, and a current one that has started, stay where they are.
+    // "locked" is the last of those. If there aren't any, it is null.
+    const locked = blockAt(firstMovable() - 1);
     while (item.previousElementSibling !== locked && event.clientY < middleOf(item.previousElementSibling)) {
       item.after(item.previousElementSibling);
     }
@@ -273,7 +292,7 @@ function startDrag(event, item, oldIndex) {
     if (event.pointerId !== pointerId) return;
     endDrag();
     if (!item.isConnected) return;
-    const newIndex = [...queueList.children].indexOf(item);
+    const newIndex = [...queueList.children].indexOf(item) - finished.length;
     moveSession(oldIndex, newIndex);
   }
 
@@ -297,6 +316,22 @@ function startDrag(event, item, oldIndex) {
   window.addEventListener("pointercancel", cancel);
 }
 
+// The block on the page for queue[index]. The finished tasks come before it in the list,
+// so blockAt(-1) is the last finished one. Gives null if there is no such block.
+function blockAt(index) {
+  return queueList.children[finished.length + index] || null;
+}
+
+// Scrolls the list so the current task is at the top, with the finished ones above it.
+function scrollToCurrent() {
+  const block = blockAt(0);
+  if (block === null) {
+    queueList.scrollTop = queueList.scrollHeight; // everything is finished
+  } else {
+    queueList.scrollTop += block.getBoundingClientRect().top - queueList.getBoundingClientRect().top;
+  }
+}
+
 function middleOf(element) {
   const box = element.getBoundingClientRect();
   return box.top + box.height / 2;
@@ -317,7 +352,7 @@ function makeHandle(index) {
     if (!canMove(newIndex)) return;
     moveSession(index, newIndex);
     // The list was just rebuilt, so put the keyboard focus back on the moved block.
-    queueList.children[newIndex].querySelector(".handle").focus();
+    blockAt(newIndex).querySelector(".handle").focus();
   });
   return handle;
 }
@@ -349,56 +384,79 @@ function showClockTimes() {
   });
 }
 
+// One line of text inside a block.
+function makeLine(className, text) {
+  const line = document.createElement("p");
+  line.className = className;
+  line.textContent = text;
+  return line;
+}
+
+function makeRemoveButton(session) {
+  const button = document.createElement("button");
+  button.className = "remove";
+  button.type = "button";
+  button.textContent = "×";
+  button.setAttribute("aria-label", "Remove " + session.task);
+  button.addEventListener("click", () => deleteTask(session));
+  return button;
+}
+
+function showFinishedSession(session) {
+  const item = document.createElement("li");
+  const text = document.createElement("div");
+  item.className = "finished";
+  text.className = "session";
+  text.append(makeLine("task-name", session.task), makeLine("times", "Finished " + formatClock(session.finishedAt)));
+  item.append(makeLine("tick", "✓"), text, makeRemoveButton(session));
+  queueList.append(item);
+}
+
+function showQueuedSession(session, index) {
+  const item = document.createElement("li");
+  const text = document.createElement("div");
+  const handle = makeHandle(index);
+  const removeButton = makeRemoveButton(session);
+  const minutes = LENGTHS[session.length];
+  const times = makeLine("times", ""); // showClockTimes fills this in
+  timesTexts.push(times);
+
+  text.className = "session";
+  if (index === 0) {
+    item.classList.add("current");
+    text.append(makeLine("current-label", "Current task"));
+  }
+  text.append(
+    makeLine("task-name", session.task),
+    times,
+    makeLine("details", minutes.work + " min work, " + minutes.break + " min break"),
+  );
+  item.append(handle, text, removeButton);
+  queueList.append(item);
+
+  if (canMove(index)) {
+    item.classList.add("movable");
+    item.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || removeButton.contains(event.target)) return;
+      // On a touch screen only the dots drag, so a swipe elsewhere still scrolls.
+      if (event.pointerType === "touch" && !handle.contains(event.target)) return;
+      startDrag(event, item, index);
+    });
+  }
+}
+
 function showQueue() {
   const scrolledTo = queueList.scrollTop;
   queueList.replaceChildren(); // empty the list, then build it again
   timesTexts = [];
-  queue.forEach((session, index) => {
-    const item = document.createElement("li");
-    const handle = makeHandle(index);
-    const text = document.createElement("div");
-    const name = document.createElement("p");
-    const times = document.createElement("p");
-    const details = document.createElement("p");
-    const removeButton = document.createElement("button");
-    const minutes = LENGTHS[session.length];
-
-    text.className = "session";
-    name.className = "task-name";
-    name.textContent = session.task;
-    times.className = "times";
-    timesTexts.push(times);
-    details.className = "details";
-    details.textContent = minutes.work + " min work, " + minutes.break + " min break";
-    removeButton.className = "remove";
-    removeButton.type = "button";
-    removeButton.textContent = "×";
-    removeButton.setAttribute("aria-label", "Remove " + session.task);
-    removeButton.addEventListener("click", () => deleteTask(index));
-
-    if (index === 0) {
-      const label = document.createElement("p");
-      label.className = "current-label";
-      label.textContent = "Current task";
-      text.append(label);
-      item.classList.add("current");
-    }
-    text.append(name, times, details);
-    item.append(handle, text, removeButton);
-    queueList.append(item);
-
-    if (canMove(index)) {
-      item.classList.add("movable");
-      item.addEventListener("pointerdown", (event) => {
-        if (event.button !== 0 || removeButton.contains(event.target)) return;
-        // On a touch screen only the dots drag, so a swipe elsewhere still scrolls.
-        if (event.pointerType === "touch" && !handle.contains(event.target)) return;
-        startDrag(event, item, index);
-      });
-    }
-  });
-  emptyMessage.hidden = queue.length > 0;
+  finished.forEach(showFinishedSession);
+  queue.forEach(showQueuedSession);
   queueList.scrollTop = scrolledTo; // rebuilding the list would jump back to the top
+
+  emptyMessage.hidden = queue.length > 0;
+  emptyMessage.textContent = finished.length > 0
+    ? "All done! Add another session when you're ready."
+    : "Nothing here yet. Add a session to get started.";
   showClockTimes();
 }
 
@@ -423,7 +481,7 @@ function update() {
 // ---------- Remembering things after the page closes ----------
 
 function save() {
-  localStorage.setItem("pomodoro", JSON.stringify({ queue, phase, secondsLeft, colourName }));
+  localStorage.setItem("pomodoro", JSON.stringify({ queue, finished, phase, secondsLeft, colourName }));
 }
 
 // A timer that was running when the page closed comes back paused.
@@ -434,6 +492,7 @@ function load() {
     return;
   }
   queue = saved.queue;
+  finished = saved.finished || []; // older versions of this app didn't save this
   phase = saved.phase;
   colourName = saved.colourName;
   secondsLeft = queue.length > 0 ? saved.secondsLeft : phaseLength();
@@ -498,6 +557,7 @@ for (const colour of COLOURS) {
 load();
 showColour();
 update();
+scrollToCurrent();
 
 // Browsers slow down setInterval in tabs you aren't looking at, which could make
 // the alarm up to a minute late. A "worker" runs separately and isn't slowed down,
