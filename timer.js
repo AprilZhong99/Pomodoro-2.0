@@ -36,6 +36,7 @@ let secondsLeft = 0;    // for queue[0], the current session
 let running = false;
 let endTime = 0;        // the clock time (in milliseconds) when this phase ends
 let colourName = "Tomato";
+let deletedTasks = [];  // what Ctrl+Z can bring back, newest last (a stack)
 let timesTexts = [];    // the clock time element of each block in the queue
 
 // ---------- Elements on the page ----------
@@ -119,11 +120,37 @@ function addSession(task, length) {
   queue.push({ task: task, length: length });
   if (queue.length === 1) loadFirstSession();
   update();
+  queueList.scrollTop = queueList.scrollHeight; // show the task that was just added
 }
 
 function removeSession(index) {
   queue.splice(index, 1); // like queue.pop(index) in Python
   if (index === 0) loadFirstSession();
+  update();
+}
+
+// The × button. Unlike removeSession on its own, this remembers the task for Ctrl+Z.
+function deleteTask(index) {
+  tick(); // bring secondsLeft up to date first
+  if (index >= queue.length) return;
+  deletedTasks.push({ session: queue[index], index: index, phase: phase, secondsLeft: secondsLeft });
+  removeSession(index);
+}
+
+function undoDelete() {
+  if (deletedTasks.length === 0) return;
+  const deleted = deletedTasks.pop();
+  // Put it back where it was, but never above a session that has started since.
+  const place = Math.max(firstMovable(), Math.min(deleted.index, queue.length));
+  queue.splice(place, 0, deleted.session);
+  if (place === 0) {
+    loadFirstSession();
+    if (deleted.index === 0) {
+      // It was the current task, so bring back its progress too. It comes back paused.
+      phase = deleted.phase;
+      secondsLeft = deleted.secondsLeft;
+    }
+  }
   update();
 }
 
@@ -281,6 +308,7 @@ function makeHandle(index) {
   handle.type = "button";
   handle.className = "handle";
   handle.disabled = !canMove(index);
+  if (index === 0) handle.textContent = "⌛"; // marks the current task
   handle.setAttribute("aria-label", "Move " + queue[index].task + ". Drag it, or use the up and down arrow keys.");
   handle.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -322,6 +350,7 @@ function showClockTimes() {
 }
 
 function showQueue() {
+  const scrolledTo = queueList.scrollTop;
   queueList.replaceChildren(); // empty the list, then build it again
   timesTexts = [];
   queue.forEach((session, index) => {
@@ -345,7 +374,7 @@ function showQueue() {
     removeButton.type = "button";
     removeButton.textContent = "×";
     removeButton.setAttribute("aria-label", "Remove " + session.task);
-    removeButton.addEventListener("click", () => removeSession(index));
+    removeButton.addEventListener("click", () => deleteTask(index));
 
     if (index === 0) {
       const label = document.createElement("p");
@@ -369,6 +398,7 @@ function showQueue() {
     }
   });
   emptyMessage.hidden = queue.length > 0;
+  queueList.scrollTop = scrolledTo; // rebuilding the list would jump back to the top
   showClockTimes();
 }
 
@@ -423,6 +453,16 @@ resetButton.addEventListener("click", reset);
 
 document.getElementById("test-work").addEventListener("click", () => playAlarm("work"));
 document.getElementById("test-break").addEventListener("click", () => playAlarm("break"));
+
+// Ctrl+Z (Cmd+Z on a Mac) brings back the last deleted task.
+document.addEventListener("keydown", (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== "z") return;
+  // While you are typing a task name, Ctrl+Z should undo your typing as usual.
+  if (event.target === taskInput && taskInput.value !== "") return;
+  if (deletedTasks.length === 0) return;
+  event.preventDefault();
+  undoDelete();
+});
 
 addForm.addEventListener("submit", (event) => {
   event.preventDefault(); // stop the browser from reloading the page

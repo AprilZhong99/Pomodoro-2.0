@@ -4,8 +4,6 @@
     --ink: #ffffff;    /* text on top of the background */
     --paper: #fffaf3;  /* the two cards */
     --dark: #3a2a24;   /* text on the cards */
-    --sand: #f5bf6f;   /* current task: the sand at the bottom of the Windows hourglass emoji */
-    --sand-dark: #cc9256; /* outline of the current task */
 }
 
 * {
@@ -14,7 +12,8 @@
 
 body {
     margin: 0;
-    min-height: 100vh;
+    height: 100dvh;     /* exactly as tall as the window... */
+    overflow: hidden;   /* ...so the page itself never scrolls */
     display: flex;
     flex-direction: column;
     background: var(--theme);
@@ -66,11 +65,13 @@ h1 {
 
 main {
     flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 300px) minmax(0, 1fr) minmax(0, 300px);
+    grid-template-rows: minmax(0, 1fr);
     align-items: center;
     gap: 28px;
-    padding: 12px 28px 48px;
+    padding: 12px 28px 36px;
 }
 
 #timer {
@@ -83,7 +84,9 @@ main {
     position: relative;
     display: grid;
     place-content: center;
-    width: min(380px, 100%);
+    /* Shrinks in a short window, leaving 300px for everything above and below it. */
+    width: min(380px, 100%, max(150px, 100dvh - 300px));
+    container-type: inline-size;
     aspect-ratio: 1;
     margin: 0 auto;
     border-radius: 50%;
@@ -110,7 +113,7 @@ main {
 
 #time {
     margin: 0;
-    font-size: clamp(76px, 9vw, 112px);
+    font-size: 29cqw; /* 29% of the width of the ring */
     font-weight: 600;
     line-height: 1.1;
     font-variant-numeric: tabular-nums;
@@ -119,6 +122,11 @@ main {
 #current-task {
     margin: 20px auto;
     max-width: 24em;
+    /* Cut very long names off after two lines. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
     font-size: 20px;
     overflow-wrap: anywhere;
 }
@@ -163,6 +171,8 @@ button {
 /* ---------- Cards ---------- */
 
 .card {
+    max-height: 100%;
+    overflow-y: auto;
     padding: 22px;
     border-radius: 24px;
     background: var(--paper);
@@ -222,8 +232,22 @@ legend {
     outline-color: var(--dark);
 }
 
+/* When the queue is long, the card stops growing and only the list scrolls. */
+#queue-card {
+    display: flex;
+    flex-direction: column;
+}
+
+#queue-card > * {
+    flex: none;
+}
+
+#queue-card #queue {
+    flex: 0 1 auto;
+    min-height: 0;
+}
+
 #queue {
-    max-height: 420px;
     margin: 0 0 16px;
     padding: 0;
     overflow-y: auto;
@@ -259,13 +283,6 @@ legend {
 
 #queue .details {
     font-size: 15px;
-}
-
-/* The current task stays the hourglass colour on every theme. */
-#queue .current {
-    border: 2px solid var(--sand-dark);
-    border-radius: 16px;
-    background: var(--sand);
 }
 
 #queue .current-label {
@@ -309,9 +326,17 @@ legend {
     touch-action: none;
 }
 
-/* The session you have started stays on top, so its dots are hidden. */
+/* A block that can't move has no dots. */
 #queue .handle:disabled {
     visibility: hidden;
+}
+
+/* The current task has an hourglass instead of dots, and it always shows. */
+#queue .current .handle {
+    visibility: visible;
+    padding: 0;
+    background: none;
+    font-size: 22px;
 }
 
 h3 {
@@ -331,11 +356,23 @@ h3 {
     font-size: 16px;
 }
 
-/* ---------- Smaller windows: stack everything, clock first ---------- */
+/* ---------- Narrow windows and phones: stack everything, clock first ----------
+   All three parts can't fit on a phone at once, so here the page does scroll. */
 
 @media (max-width: 960px) {
+    body {
+        height: auto;
+        min-height: 100dvh;
+        overflow: visible;
+    }
+
+    #queue {
+        max-height: 420px;
+    }
+
     main {
         grid-template-columns: minmax(0, 460px);
+        grid-template-rows: none;
         justify-content: center;
         padding-inline: 16px;
     }
